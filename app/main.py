@@ -16,7 +16,7 @@ from app.structures import SegmentTree, build_segment_tree_from_csv
 from app.structures import analyze_pagerank
 from app.structures.pagerank import edges as PAGERANK_EDGES
 from app.structures import smooth_sort
-from app.structures import max_threshold_with_at_least, bootstrap_interval, find_similar_profiles, detect_anomalies
+from app.structures import max_threshold_with_at_least, bootstrap_interval, find_similar_profiles, detect_anomalies, FibonacciHeap
 
 HASHCACHE = {}
 STCACHE = {}
@@ -395,7 +395,19 @@ def algorithms_page(request: Request):
     )
 
 
-@app.post("/main_page/algorithms/binary-search", response_class=HTMLResponse)
+@app.get("/main_page/binary-search", response_class=HTMLResponse)
+def binary_search_page(request: Request):
+    user = require_user(request)
+    if isinstance(user, RedirectResponse):
+        return user
+
+    return templates.TemplateResponse(
+        request=request,
+        name='binary_search.html'
+    )
+
+
+@app.post("/main_page/binary-search/analyze", response_class=HTMLResponse)
 def binary_search_result(
         request: Request,
         file: UploadFile = File(...),
@@ -413,10 +425,74 @@ def binary_search_result(
 
         return templates.TemplateResponse(
             request=request,
-            name='algorithms.html',
-            context={"method": "binary", "result": result, "column": column}
+            name='binary_search.html',
+            context={"result": result, "column": column}
         )
     except Exception as error:
+        return templates.TemplateResponse(
+            request=request,
+            name='binary_search.html',
+            context={"error": show_algorithm_error(request, error)}
+        )
+
+
+@app.post("/main_page/algorithms/fibonacci-heap", response_class=HTMLResponse)
+def fibonacci_heap_example(
+        request: Request,
+        numbers: Annotated[str, Form()] = '',
+        decrease_index: Annotated[str, Form()] = '',
+        new_key: Annotated[str, Form()] = ''
+):
+    user = require_user(request)
+    if isinstance(user, RedirectResponse):
+        return user
+
+    try:
+        values = [int(value.strip()) for value in numbers.split(',') if value.strip()]
+        if not values:
+            raise ValueError("Введите хотя бы одно целое число.")
+
+        heap = FibonacciHeap()
+        nodes = [heap.insert(value) for value in values]
+        minimum_before = heap.find_min()
+        decrease_result = None
+
+        if decrease_index.strip() or new_key.strip():
+            if not decrease_index.strip() or not new_key.strip():
+                raise ValueError("Для decrease-key заполните и индекс узла, и новый ключ.")
+
+            index = int(decrease_index)
+            key = int(new_key)
+            if not 0 <= index < len(nodes):
+                raise ValueError(f"Индекс узла должен быть от 0 до {len(nodes) - 1}.")
+
+            old_key = nodes[index].key
+            heap.decrease_key(nodes[index], key)
+            decrease_result = {
+                "index": index,
+                "old_key": old_key,
+                "new_key": key
+            }
+
+        minimum_after = heap.find_min()
+        extraction_order = []
+        while not heap.is_empty():
+            extraction_order.append(heap.extract_min())
+
+        result = {
+            "inserted": values,
+            "minimum_before": minimum_before,
+            "minimum_after": minimum_after,
+            "decrease": decrease_result,
+            "extraction_order": extraction_order
+        }
+
+        return templates.TemplateResponse(
+            request=request,
+            name='algorithms.html',
+            context={"method": "fibonacci_heap", "result": result}
+        )
+    except (ValueError, TypeError) as error:
         return templates.TemplateResponse(
             request=request,
             name='algorithms.html',

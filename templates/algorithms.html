@@ -1,33 +1,187 @@
 <!DOCTYPE html>
-<html lang="ru"><head><meta charset="UTF-8"><title>Дополнительные алгоритмы</title><link rel="stylesheet" href="/static/styles.css"></head>
-<body><div class="container"><h1>Дополнительные алгоритмы</h1>
-<p>Загрузите CSV для выбранного алгоритма. Исходный файл не изменяется.</p>
-{% if error %}<p class="error-message">{{ error }}</p>{% endif %}
-<h2>1. Binary Search on Answer</h2><p>Наибольший порог X, при котором не менее K значений столбца ≥ X.</p>
-<form action="/main_page/algorithms/binary-search" method="post" enctype="multipart/form-data"><div class="form-group">
-<label>CSV-файл</label><input type="file" name="file" accept=".csv" required><label>Числовой столбец</label><input name="column" placeholder="Height" required>
-<label>Минимальное количество K</label><input type="number" name="min_count" min="1" value="100" required></div><button type="submit">Найти порог</button></form>
-<h2>2. Bootstrap</h2><p>Среднее или медиана с 95% процентильным доверительным интервалом.</p>
-<form action="/main_page/algorithms/bootstrap" method="post" enctype="multipart/form-data"><div class="form-group">
-<label>CSV-файл</label><input type="file" name="file" accept=".csv" required><label>Числовой столбец</label><input name="column" placeholder="Total_Cost" required>
-<label>Группировать по столбцу (необязательно; например City)</label><input name="group_column" placeholder="City"><label>Статистика</label><select name="statistic"><option value="mean">Среднее</option><option value="median">Медиана</option></select>
-<label>Количество повторов</label><input type="number" name="repeats" min="100" max="10000" value="1000" required></div><button type="submit">Построить интервал</button></form>
-<h2>3. MinHash + LSH</h2><p>Похожие множества по парам «сущность — элемент», например Transaction_ID — Product.</p>
-<form action="/main_page/algorithms/minhash" method="post" enctype="multipart/form-data"><div class="form-group">
-<label>CSV-файл</label><input type="file" name="file" accept=".csv" required><label>Столбец сущности</label><input name="entity_column" placeholder="Transaction_ID" required>
-<label>Столбец элемента</label><input name="item_column" placeholder="Product" required><label>Порог Jaccard (0–1)</label><input type="number" name="threshold" min="0" max="1" step="0.05" value="0.5" required>
-<label>Количество хешей</label><select name="num_perm"><option>64</option><option selected>128</option><option>256</option></select>
-<label>Количество полос</label><select name="bands"><option>16</option><option selected>32</option><option>64</option></select></div><button type="submit">Найти похожие профили</button></form>
-<h2>4. Isolation Forest</h2><p>Укажите 2–5 числовых признаков через запятую. Не передавайте ID в модель.</p>
-<form action="/main_page/algorithms/isolation-forest" method="post" enctype="multipart/form-data"><div class="form-group">
-<label>CSV-файл</label><input type="file" name="file" accept=".csv" required><label>Числовые признаки через запятую</label><input name="feature_columns" placeholder="Total_Cost, Quantity, Price" required>
-<label>Доля аномалий</label><select name="contamination"><option value="auto">auto</option><option value="0.01" selected>0.01</option><option value="0.05">0.05</option></select>
-<label>Количество деревьев</label><input type="number" name="n_estimators" min="10" max="500" value="100" required></div><button type="submit">Найти аномалии</button></form>
-{% if result %}<div class="result-box"><h2>Результат</h2>
-{% if method == 'binary' %}<p>Столбец: {{ column }}</p><p>Порог X: {{ "%.6f"|format(result.threshold) }}</p><p>Строк со значением ≥ X: {{ result.count }} (требовалось {{ result.min_count }})</p><p>Итераций: {{ result.iterations }}</p>
-{% elif method == 'bootstrap' %}<p>Столбец: {{ column }}</p><p>Единица перевыборки: {{ unit }}</p><p>Оценка ({{ result.statistic }}): {{ "%.4f"|format(result.observed) }}</p><p>95% интервал: [{{ "%.4f"|format(result.low) }}; {{ "%.4f"|format(result.high) }}]</p><p>Наблюдений: {{ result.sample_size }}, повторов: {{ result.repeats }}</p>
-{% elif method == 'minhash' %}<p>Профилей: {{ result.profiles }} из {{ result.profiles_total }}; похожих пар: {{ result.pairs }}</p><p>Хешей: {{ result.num_perm }}, полос: {{ result.bands }}</p>{% if result.sampled %}<p>Для ограничения нагрузки использована выборка из 800 профилей.</p>{% endif %}
-{% if result.matches %}<table class="result-table"><tr><th>Объект 1</th><th>Объект 2</th><th>Jaccard</th></tr>{% for match in result.matches %}<tr><td>{{ match.left }}</td><td>{{ match.right }}</td><td>{{ "%.3f"|format(match.similarity) }}</td></tr>{% endfor %}</table>{% else %}<p>Подходящих пар не найдено.</p>{% endif %}
-{% elif method == 'isolation' %}<p>Строк: {{ result.rows_analyzed }}; меток аномалии: {{ result.anomalies }}</p><p>Признаки: {{ result.features|join(", ") }}</p>
-<table class="result-table"><tr><th>Исходная строка</th>{% for feature in result.features %}<th>{{ feature }}</th>{% endfor %}<th>Anomaly score</th><th>Метка</th></tr>{% for row in result.top_rows %}<tr><td>{{ row.source_row }}</td>{% for feature in result.features %}<td>{{ row[feature] }}</td>{% endfor %}<td>{{ "%.4f"|format(row.anomaly_score) }}</td><td>{{ row.label }}</td></tr>{% endfor %}</table><p>Высокий anomaly score означает необычность записи, но не доказывает ошибку или мошенничество.</p>{% endif %}</div>{% endif %}
-<div class="nav-buttons"><form action="/main_page"><button type="submit">Назад в главное меню</button></form></div></div></body></html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Дополнительные алгоритмы</title>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<div class="container">
+    <h1>Дополнительные алгоритмы</h1>
+    <p>Примеры структур данных и алгоритмов, которые можно запустить на странице.</p>
+
+    {% if error %}
+        <p class="error-message">{{ error }}</p>
+    {% endif %}
+
+    <h2>1. Фибоначчиева куча (Fibonacci Heap)</h2>
+    <p>
+        Введите набор целых чисел. Пример добавит их в кучу, найдёт минимум,
+        при необходимости уменьшит ключ выбранного узла и извлечёт все элементы
+        в порядке возрастания.
+    </p>
+    <form action="/main_page/algorithms/fibonacci-heap" method="post">
+        <div class="form-group">
+            <label>Числа для вставки через запятую</label>
+            <input type="text" name="numbers" value="7, 3, 18, 38, 24, 17, 23, 21, 39" required>
+
+            <label>Индекс узла для decrease-key (нумерация с 0, необязательно)</label>
+            <input type="number" name="decrease_index" min="0" value="3">
+
+            <label>Новый ключ (не больше текущего)</label>
+            <input type="number" name="new_key" value="2">
+        </div>
+        <button type="submit">Выполнить пример</button>
+    </form>
+
+    <h3>Сложность операций</h3>
+    <table class="result-table">
+        <tr><th>Операция</th><th>Амортизированная сложность</th></tr>
+        <tr><td>insert</td><td>O(1)</td></tr>
+        <tr><td>find-min</td><td>O(1)</td></tr>
+        <tr><td>decrease-key</td><td>O(1)</td></tr>
+        <tr><td>extract-min</td><td>O(log n)</td></tr>
+    </table>
+
+    <h2>2. Bootstrap</h2>
+    <p>Среднее или медиана с 95% процентильным доверительным интервалом.</p>
+    <form action="/main_page/algorithms/bootstrap" method="post" enctype="multipart/form-data">
+        <div class="form-group">
+            <label>CSV-файл</label>
+            <input type="file" name="file" accept=".csv" required>
+            <label>Числовой столбец</label>
+            <input name="column" placeholder="Total_Cost" required>
+            <label>Группировать по столбцу (необязательно; например City)</label>
+            <input name="group_column" placeholder="City">
+            <label>Статистика</label>
+            <select name="statistic">
+                <option value="mean">Среднее</option>
+                <option value="median">Медиана</option>
+            </select>
+            <label>Количество повторов</label>
+            <input type="number" name="repeats" min="100" max="10000" value="1000" required>
+        </div>
+        <button type="submit">Построить интервал</button>
+    </form>
+
+    <h2>3. MinHash + LSH</h2>
+    <p>Похожие множества по парам «сущность — элемент», например Transaction_ID — Product.</p>
+    <form action="/main_page/algorithms/minhash" method="post" enctype="multipart/form-data">
+        <div class="form-group">
+            <label>CSV-файл</label>
+            <input type="file" name="file" accept=".csv" required>
+            <label>Столбец сущности</label>
+            <input name="entity_column" placeholder="Transaction_ID" required>
+            <label>Столбец элемента</label>
+            <input name="item_column" placeholder="Product" required>
+            <label>Порог Jaccard (0–1)</label>
+            <input type="number" name="threshold" min="0" max="1" step="0.05" value="0.5" required>
+            <label>Количество хешей</label>
+            <select name="num_perm">
+                <option>64</option><option selected>128</option><option>256</option>
+            </select>
+            <label>Количество полос</label>
+            <select name="bands">
+                <option>16</option><option selected>32</option><option>64</option>
+            </select>
+        </div>
+        <button type="submit">Найти похожие профили</button>
+    </form>
+
+    <h2>4. Isolation Forest</h2>
+    <p>Укажите 2–5 числовых признаков через запятую. Не передавайте ID в модель.</p>
+    <form action="/main_page/algorithms/isolation-forest" method="post" enctype="multipart/form-data">
+        <div class="form-group">
+            <label>CSV-файл</label>
+            <input type="file" name="file" accept=".csv" required>
+            <label>Числовые признаки через запятую</label>
+            <input name="feature_columns" placeholder="Total_Cost, Quantity, Price" required>
+            <label>Доля аномалий</label>
+            <select name="contamination">
+                <option value="auto">auto</option>
+                <option value="0.01" selected>0.01</option>
+                <option value="0.05">0.05</option>
+            </select>
+            <label>Количество деревьев</label>
+            <input type="number" name="n_estimators" min="10" max="500" value="100" required>
+        </div>
+        <button type="submit">Найти аномалии</button>
+    </form>
+
+    {% if result %}
+        <div class="result-box">
+            <h2>Результат</h2>
+
+            {% if method == 'fibonacci_heap' %}
+                <p>Добавленные ключи: {{ result.inserted|join(", ") }}</p>
+                <p>Минимум после вставки: {{ result.minimum_before }}</p>
+                {% if result.decrease %}
+                    <p>
+                        decrease-key: узел с индексом {{ result.decrease.index }}
+                        изменён с {{ result.decrease.old_key }} на {{ result.decrease.new_key }}.
+                    </p>
+                {% else %}
+                    <p>Операция decrease-key не выполнялась.</p>
+                {% endif %}
+                <p>Минимум после изменения ключа: {{ result.minimum_after }}</p>
+                <p>Порядок extract-min: {{ result.extraction_order|join(", ") }}</p>
+
+            {% elif method == 'bootstrap' %}
+                <p>Столбец: {{ column }}</p>
+                <p>Единица перевыборки: {{ unit }}</p>
+                <p>Оценка ({{ result.statistic }}): {{ "%.4f"|format(result.observed) }}</p>
+                <p>95% интервал: [{{ "%.4f"|format(result.low) }}; {{ "%.4f"|format(result.high) }}]</p>
+                <p>Наблюдений: {{ result.sample_size }}, повторов: {{ result.repeats }}</p>
+
+            {% elif method == 'minhash' %}
+                <p>Профилей: {{ result.profiles }} из {{ result.profiles_total }}; похожих пар: {{ result.pairs }}</p>
+                <p>Хешей: {{ result.num_perm }}, полос: {{ result.bands }}</p>
+                {% if result.sampled %}
+                    <p>Для ограничения нагрузки использована выборка из 800 профилей.</p>
+                {% endif %}
+                {% if result.matches %}
+                    <table class="result-table">
+                        <tr><th>Объект 1</th><th>Объект 2</th><th>Jaccard</th></tr>
+                        {% for match in result.matches %}
+                            <tr>
+                                <td>{{ match.left }}</td>
+                                <td>{{ match.right }}</td>
+                                <td>{{ "%.3f"|format(match.similarity) }}</td>
+                            </tr>
+                        {% endfor %}
+                    </table>
+                {% else %}
+                    <p>Подходящих пар не найдено.</p>
+                {% endif %}
+
+            {% elif method == 'isolation' %}
+                <p>Строк: {{ result.rows_analyzed }}; меток аномалии: {{ result.anomalies }}</p>
+                <p>Признаки: {{ result.features|join(", ") }}</p>
+                <table class="result-table">
+                    <tr>
+                        <th>Исходная строка</th>
+                        {% for feature in result.features %}<th>{{ feature }}</th>{% endfor %}
+                        <th>Anomaly score</th><th>Метка</th>
+                    </tr>
+                    {% for row in result.top_rows %}
+                        <tr>
+                            <td>{{ row.source_row }}</td>
+                            {% for feature in result.features %}<td>{{ row[feature] }}</td>{% endfor %}
+                            <td>{{ "%.4f"|format(row.anomaly_score) }}</td>
+                            <td>{{ row.label }}</td>
+                        </tr>
+                    {% endfor %}
+                </table>
+                <p>Высокий anomaly score означает необычность записи, но не доказывает ошибку или мошенничество.</p>
+            {% endif %}
+        </div>
+    {% endif %}
+
+    <div class="nav-buttons">
+        <form action="/main_page">
+            <button type="submit">Назад в главное меню</button>
+        </form>
+    </div>
+</div>
+</body>
+</html>

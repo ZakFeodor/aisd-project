@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Бинарный поиск по ответу</title>
+    <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<div class="container">
+    <h1>Бинарный поиск по ответу</h1>
+    <p>
+        Алгоритм находит наибольший порог X, при котором не менее K значений
+        выбранного числового столбца больше или равны X.
+    </p>
+
+    {% if error %}
+        <p class="error-message">{{ error }}</p>
+    {% endif %}
+
+    <h2>Исходные данные</h2>
+    <form action="/main_page/binary-search/analyze" method="post" enctype="multipart/form-data">
+        <div class="form-group">
+            <label>CSV-файл</label>
+            <input type="file" name="file" accept=".csv" required>
+
+            <label>Название числового столбца</label>
+            <input type="text" name="column" placeholder="Например, Height" required>
+
+            <label>Минимальное количество K</label>
+            <input type="number" name="min_count" min="1" value="100" required>
+        </div>
+        <button type="submit">Найти порог</button>
+    </form>
+
+    {% if result %}
+        <div class="result-box">
+            <h2>Результат</h2>
+            <p>Столбец: {{ column }}</p>
+            <p>Найденный порог X: {{ "%.6f"|format(result.threshold) }}</p>
+            <p>
+                Значений, не меньших X: {{ result.count }}
+                (требовалось не менее {{ result.min_count }})
+            </p>
+            <p>Диапазон исходных значений: от {{ result.min_value }} до {{ result.max_value }}</p>
+            <p>Количество итераций: {{ result.iterations }}</p>
+        </div>
+    {% endif %}
+
+    <div class="nav-buttons">
+        <form action="/main_page">
+            <button type="submit">Назад в главное меню</button>
+        </form>
+    </div>
+</div>
+</body>
+</html>
