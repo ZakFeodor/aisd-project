@@ -5,13 +5,18 @@ from typing import Annotated
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from typing import List
+import pandas as pd
+import ast
+import logging
 from app.auth import check_credentials, login_user, get_session, check_password, require_user, Session, create_session
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 from app.structures import get_row, build_hash_index
 from app.structures import SegmentTree, build_segment_tree_from_csv
-from app.structures import pagerank
+from app.structures import analyze_pagerank
+from app.structures.pagerank import edges as PAGERANK_EDGES
 from app.structures import smooth_sort
+from app.structures import max_threshold_with_at_least, bootstrap_interval, find_similar_profiles, detect_anomalies
 
 HASHCACHE = {}
 STCACHE = {}
@@ -20,6 +25,22 @@ DEFAULT_ARRAY = [1, 5, 3, 9, 11, 6]
 app = FastAPI()
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+
+
+def show_algorithm_error(request: Request, error: Exception):
+    if isinstance(error, KeyError):
+        message = f"В CSV не найден столбец: {error.args[0]}. Проверьте название столбца."
+    elif isinstance(error, pd.errors.EmptyDataError):
+        message = "CSV-файл пустой или в нём отсутствуют заголовки столбцов."
+    elif isinstance(error, pd.errors.ParserError):
+        message = "Не удалось прочитать CSV-файл. Проверьте его формат и разделители."
+    elif isinstance(error, (ValueError, RuntimeError)):
+        message = str(error)
+    else:
+        logging.exception("Ошибка при выполнении алгоритма")
+        message = "Не удалось обработать файл. Проверьте CSV и введённые параметры."
+
+    return message
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -56,9 +77,9 @@ def register_user(
     if check_credentials(login, session):
         error = 'Пользователь с этим логином уже существует'
         return templates.TemplateResponse(request=request, name='register.html', context={"error": error})
+    login_user(login, password, session)
     response = RedirectResponse(url=f"/main_page", status_code=303)
     create_session(response, login)
-    login_user(login, password, session)
     return response
 
 @app.get("/main_page", response_class=HTMLResponse)
@@ -241,13 +262,100 @@ def page_rank(request: Request):
     if isinstance(user, RedirectResponse):
         return user
 
-    result = pagerank()
+    result = analyze_pagerank(PAGERANK_EDGES, personalized_node="A")
 
     return templates.TemplateResponse(
         request=request,
         name='pagerank.html',
         context={"result": result}
     )
+
+
+@app.post("/main_page/PageRank/analyze", response_class=HTMLResponse)
+def page_rank_analyze(
+        request: Request,
+        file: UploadFile = File(...),
+        source_column: Annotated[str, Form()] = '',
+        target_column: Annotated[str, Form()] = '',
+        weight_column: Annotated[str, Form()] = '',
+        personalized_node: Annotated[str, Form()] = '',
+        damping: Annotated[float, Form()] = 0.85,
+        max_iter: Annotated[int, Form()] = 100
+):
+    user = require_user(request)
+    if isinstance(user, RedirectResponse):
+        return user
+
+    try:
+        df = pd.read_csv(file.file)
+        source_column = source_column.strip()
+        target_column = target_column.strip()
+        weight_column = weight_column.strip()
+        personalized_node = personalized_node.strip()
+
+        if not source_column or not target_column:
+            raise ValueError("Укажите столбцы источника и назначения связи.")
+
+        selected_columns = [source_column, target_column]
+        if weight_column:
+            selected_columns.append(weight_column)
+
+        missing_columns = [column for column in selected_columns if column not in df.columns]
+        if missing_columns:
+            available_columns = ", ".join(str(column) for column in df.columns)
+            raise ValueError(
+                f"В CSV не найдены столбцы: {', '.join(missing_columns)}. "
+                f"Доступные столбцы: {available_columns}"
+            )
+
+        graph_edges = []
+        for row_number, row in df.iterrows():
+            source = row[source_column]
+            target = row[target_column]
+
+            if pd.isna(source) or pd.isna(target):
+                continue
+
+            source = str(source).strip()
+            target = str(target).strip()
+            if not source or not target:
+                continue
+
+            weight = 1.0
+            if weight_column:
+                try:
+                    weight = float(row[weight_column])
+                except (TypeError, ValueError):
+                    raise ValueError(
+                        f"Некорректный вес связи в строке {row_number + 2}."
+                    )
+
+                if pd.isna(weight) or weight <= 0 or weight == float("inf"):
+                    raise ValueError(
+                        f"Вес связи в строке {row_number + 2} должен быть положительным числом."
+                    )
+
+            graph_edges.append((source, target, weight))
+
+        result = analyze_pagerank(
+            graph_edges,
+            damping=damping,
+            max_iter=max_iter,
+            personalized_node=personalized_node or None
+        )
+
+        return templates.TemplateResponse(
+            request=request,
+            name='pagerank.html',
+            context={"result": result}
+        )
+    except Exception as error:
+        return templates.TemplateResponse(
+            request=request,
+            name='pagerank.html',
+            context={"error": show_algorithm_error(request, error)}
+        )
+
 
 @app.get("/main_page/smoothsort", response_class=HTMLResponse)
 def smoot_sort(request: Request):
@@ -273,3 +381,187 @@ def leonardo_heap_smooth_sort(request: Request, numbers: Annotated[List[int], Fo
         name='smoothsort.html',
         context={"result": result}
     )
+
+
+@app.get("/main_page/algorithms", response_class=HTMLResponse)
+def algorithms_page(request: Request):
+    user = require_user(request)
+    if isinstance(user, RedirectResponse):
+        return user
+
+    return templates.TemplateResponse(
+        request=request,
+        name='algorithms.html'
+    )
+
+
+@app.post("/main_page/algorithms/binary-search", response_class=HTMLResponse)
+def binary_search_result(
+        request: Request,
+        file: UploadFile = File(...),
+        column: Annotated[str, Form()] = '',
+        min_count: Annotated[int, Form()] = 1
+):
+    user = require_user(request)
+    if isinstance(user, RedirectResponse):
+        return user
+
+    try:
+        df = pd.read_csv(file.file)
+        values = pd.to_numeric(df[column], errors='coerce').dropna().tolist()
+        result = max_threshold_with_at_least(values, min_count)
+
+        return templates.TemplateResponse(
+            request=request,
+            name='algorithms.html',
+            context={"method": "binary", "result": result, "column": column}
+        )
+    except Exception as error:
+        return templates.TemplateResponse(
+            request=request,
+            name='algorithms.html',
+            context={"error": show_algorithm_error(request, error)}
+        )
+
+
+@app.post("/main_page/algorithms/bootstrap", response_class=HTMLResponse)
+def bootstrap_result(
+        request: Request,
+        file: UploadFile = File(...),
+        column: Annotated[str, Form()] = '',
+        statistic: Annotated[str, Form()] = 'mean',
+        repeats: Annotated[int, Form()] = 1000,
+        group_column: Annotated[str, Form()] = ''
+):
+    user = require_user(request)
+    if isinstance(user, RedirectResponse):
+        return user
+
+    try:
+        df = pd.read_csv(file.file)
+
+        if group_column:
+            df[column] = pd.to_numeric(df[column], errors='coerce')
+            values = df.groupby(group_column)[column].mean().dropna().tolist()
+            unit = f"среднее по группам {group_column}"
+        else:
+            values = pd.to_numeric(df[column], errors='coerce').dropna().tolist()
+            unit = "строка CSV"
+
+        result = bootstrap_interval(values, repeats=repeats, statistic=statistic)
+
+        return templates.TemplateResponse(
+            request=request,
+            name='algorithms.html',
+            context={"method": "bootstrap", "result": result, "column": column, "unit": unit}
+        )
+    except Exception as error:
+        return templates.TemplateResponse(
+            request=request,
+            name='algorithms.html',
+            context={"error": show_algorithm_error(request, error)}
+        )
+
+
+@app.post("/main_page/algorithms/minhash", response_class=HTMLResponse)
+def minhash_result(
+        request: Request,
+        file: UploadFile = File(...),
+        entity_column: Annotated[str, Form()] = '',
+        item_column: Annotated[str, Form()] = '',
+        threshold: Annotated[float, Form()] = 0.5,
+        num_perm: Annotated[int, Form()] = 128,
+        bands: Annotated[int, Form()] = 32
+):
+    user = require_user(request)
+    if isinstance(user, RedirectResponse):
+        return user
+
+    try:
+        df = pd.read_csv(file.file)
+        pairs = []
+
+        for entity, item in df[[entity_column, item_column]].dropna().itertuples(index=False, name=None):
+            if isinstance(item, str):
+                try:
+                    parsed_item = ast.literal_eval(item)
+                    if isinstance(parsed_item, (list, tuple, set)):
+                        for value in parsed_item:
+                            pairs.append((entity, value))
+                        continue
+                except (ValueError, SyntaxError):
+                    pass
+
+            pairs.append((entity, item))
+
+        result = find_similar_profiles(
+            pairs,
+            threshold=threshold,
+            num_perm=num_perm,
+            bands=bands
+        )
+
+        return templates.TemplateResponse(
+            request=request,
+            name='algorithms.html',
+            context={"method": "minhash", "result": result}
+        )
+    except Exception as error:
+        return templates.TemplateResponse(
+            request=request,
+            name='algorithms.html',
+            context={"error": show_algorithm_error(request, error)}
+        )
+
+
+@app.post("/main_page/algorithms/isolation-forest", response_class=HTMLResponse)
+def isolation_forest_result(
+        request: Request,
+        file: UploadFile = File(...),
+        feature_columns: Annotated[str, Form()] = '',
+        contamination: Annotated[str, Form()] = '0.01',
+        n_estimators: Annotated[int, Form()] = 100
+):
+    user = require_user(request)
+    if isinstance(user, RedirectResponse):
+        return user
+
+    try:
+        df = pd.read_csv(file.file)
+        columns = [column.strip() for column in feature_columns.split(',') if column.strip()]
+        if not columns:
+            raise ValueError("Введите хотя бы один столбец для анализа.")
+
+        missing_columns = [column for column in columns if column not in df.columns]
+        if missing_columns:
+            available_columns = ", ".join(str(column) for column in df.columns)
+            raise ValueError(
+                f"В CSV не найдены столбцы: {', '.join(missing_columns)}. "
+                f"Доступные столбцы: {available_columns}"
+            )
+
+        numeric_data = df[columns].apply(pd.to_numeric, errors='coerce')
+        numeric_data = numeric_data.replace([float("inf"), float("-inf")], float("nan"))
+        if numeric_data.notna().any(axis=1).sum() < 2:
+            raise ValueError(
+                "В выбранных столбцах должно быть минимум две строки с числовыми данными."
+            )
+
+        result = detect_anomalies(
+            df,
+            columns,
+            contamination=contamination if contamination == 'auto' else float(contamination),
+            n_estimators=n_estimators
+        )
+
+        return templates.TemplateResponse(
+            request=request,
+            name='algorithms.html',
+            context={"method": "isolation", "result": result}
+        )
+    except Exception as error:
+        return templates.TemplateResponse(
+            request=request,
+            name='algorithms.html',
+            context={"error": show_algorithm_error(request, error)}
+        )

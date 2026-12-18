@@ -2,27 +2,121 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <title>PageRank</title>
+    <title>PageRank — анализ графа</title>
     <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
 <div class="container">
-<h1>PageRank</h1>
-<img class="graph-image" src="https://avatars.dzeninfra.ru/get-zen_doc/271828/pub_66ad0bb4dd98fa03adbc0bfa_66ad0e44a328f35f90208f63/scale_1200" alt="Граф" width="300">
-<h2>Результат для этого графа</h2>
-<ul class="result-list">
-{% for node, rank in result.items() %}
-    <li>
-        <td>{{ node }}</td>
-        <td>{{ "%.2f" | format(rank) }}</td>
-    </li>
-{% endfor %}
-</ul>
-<div class="nav-buttons">
-<form action="/main_page">
-    <input type="submit" value="Назад">
-</form>
-</div>
+    <h1>PageRank — анализ графа</h1>
+    <p>
+        PageRank оценивает важность вершины по входящим ссылкам.
+        Чем больше на вершину ссылаются важные вершины, тем выше её рейтинг.
+    </p>
+
+    {% if error %}
+        <p class="error-message">{{ error }}</p>
+    {% endif %}
+
+    <h2>Анализ собственного графа из CSV</h2>
+    <p>
+        Каждая строка файла — направленная связь: источник → назначение.
+        Например, ссылка со страницы A на страницу B задаётся строкой A,B.
+        Можно также указать вес связи: чем он выше, тем сильнее переход.
+    </p>
+
+    <form action="/main_page/PageRank/analyze" method="post" enctype="multipart/form-data">
+        <div class="form-group">
+            <label>CSV-файл с рёбрами графа</label>
+            <input type="file" name="file" accept=".csv" required>
+
+            <label>Столбец источника связи</label>
+            <input type="text" name="source_column" placeholder="source" required>
+
+            <label>Столбец назначения связи</label>
+            <input type="text" name="target_column" placeholder="target" required>
+
+            <label>Столбец веса (необязательно)</label>
+            <input type="text" name="weight_column" placeholder="weight">
+
+            <label>Стартовая вершина для персонального рейтинга (необязательно)</label>
+            <input type="text" name="personalized_node" placeholder="Например, A">
+
+            <label>Коэффициент damping (от 0 до 1)</label>
+            <input type="number" name="damping" min="0.01" max="0.99" step="0.01" value="0.85" required>
+
+            <label>Максимальное количество итераций</label>
+            <input type="number" name="max_iter" min="1" max="1000" value="100" required>
+        </div>
+        <button type="submit">Рассчитать PageRank</button>
+    </form>
+
+    <h2>Как должен выглядеть CSV</h2>
+    <table class="result-table">
+        <tr><th>source</th><th>target</th><th>weight</th></tr>
+        <tr><td>A</td><td>B</td><td>1</td></tr>
+        <tr><td>A</td><td>C</td><td>2</td></tr>
+        <tr><td>B</td><td>C</td><td>1</td></tr>
+        <tr><td>C</td><td>A</td><td>1</td></tr>
+    </table>
+    <p>
+        Столбец weight необязателен. Без него все связи имеют одинаковый вес.
+        Названия вершин могут быть страницами, товарами, пользователями,
+        городами или любыми другими объектами.
+    </p>
+
+    {% if result %}
+        <div class="result-box">
+            <h2>Параметры графа</h2>
+            <p>Вершин: {{ result.nodes_count }}; связей: {{ result.edges_count }}.</p>
+            <p>Коэффициент damping: {{ result.damping }}.</p>
+            <p>
+                Глобальный PageRank: {{ result.global_iterations }} итераций.
+                {% if result.global_converged %}Расчёт сошёлся.{% else %}Достигнут лимит итераций.{% endif %}
+            </p>
+
+            <h2>Глобальный PageRank</h2>
+            <p>Общий рейтинг важности вершин во всём графе.</p>
+            <table class="result-table">
+                <tr><th>Место</th><th>Вершина</th><th>PageRank</th></tr>
+                {% for row in result.global_ranking %}
+                    <tr>
+                        <td>{{ loop.index }}</td>
+                        <td>{{ row.node }}</td>
+                        <td>{{ "%.6f"|format(row.score) }}</td>
+                    </tr>
+                {% endfor %}
+            </table>
+
+            {% if result.personalized_node %}
+                <h2>Персонализированный PageRank</h2>
+                <p>
+                    Рейтинг рассчитан с приоритетом стартовой вершины
+                    <strong>{{ result.personalized_node }}</strong>.
+                    Он показывает, какие вершины наиболее значимы с точки зрения выбранной точки графа.
+                </p>
+                <p>
+                    Итераций: {{ result.personalized_iterations }}.
+                    {% if result.personalized_converged %}Расчёт сошёлся.{% else %}Достигнут лимит итераций.{% endif %}
+                </p>
+                <table class="result-table">
+                    <tr><th>Место</th><th>Вершина</th><th>Персональный PageRank</th></tr>
+                    {% for row in result.personalized_ranking %}
+                        <tr>
+                            <td>{{ loop.index }}</td>
+                            <td>{{ row.node }}</td>
+                            <td>{{ "%.6f"|format(row.score) }}</td>
+                        </tr>
+                    {% endfor %}
+                </table>
+            {% endif %}
+        </div>
+    {% endif %}
+
+    <div class="nav-buttons">
+        <form action="/main_page">
+            <button type="submit">Назад в главное меню</button>
+        </form>
+    </div>
 </div>
 </body>
 </html>

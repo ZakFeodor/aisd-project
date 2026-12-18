@@ -5,3 +5,6 @@ sqlalchemy
 psycopg
 redis
 pandas
+numpy
+scikit-learn
+python-multipart
